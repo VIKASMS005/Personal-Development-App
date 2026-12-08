@@ -1,54 +1,25 @@
-# Environment Setup Guide
+# Environment Setup
 
-## Prerequisites
-- Copy `.env.example` to `.env`
-- Fill in your actual API keys and configuration values in `.env`
+## Run the App
 
-## Setting Up Environment Variables
-
-1. **Copy the example file:**
+1. Install Flutter and the platform tools for your target device.
+2. From the repository root, install dependencies:
    ```bash
-   cp .env.example .env
+   flutter pub get
+   ```
+3. Start the app:
+   ```bash
+   flutter run
    ```
 
-2. **Edit `.env` with your actual credentials:**
-   - Get your Firebase credentials from Firebase Console
-   - Add your Google Sign-In credentials
-   - Add any other API keys your app requires
+The app stores its profile and productivity data locally. Reminders, alarms, and timer alerts are scheduled as device-local notifications; Firebase, Google Sign-In, and remote push notifications are not configured.
 
-3. **Load environment variables in your app:**
-   - For Flutter, you can use the `flutter_dotenv` package
-   - Or manually read from a config file
+## Optional Gemini Chatbot
 
-## Important Security Notes
+To enable chatbot requests, create a `.env` file in the repository root containing:
 
-⚠️ **NEVER commit `.env` to version control!**
-- The `.env` file is listed in `.gitignore` and won't be committed
-- Only `.env.example` is committed as a template
-- Each developer should have their own `.env` file locally
+```dotenv
+GEMINI_API_KEY=your_gemini_api_key
+```
 
-## Protected Files
-
-The following files are automatically excluded from git:
-- `.env` - Local environment variables
-- `android/app/google-services.json` - Android Firebase config
-- `ios/Runner/GoogleService-Info.plist` - iOS Firebase config
-- Other sensitive configuration files
-
-## Setup Steps for New Developers
-
-1. Clone the repository
-2. Copy `.env.example` to `.env`
-3. Fill in the `.env` file with your credentials
-4. Install dependencies: `flutter pub get`
-5. Run the app: `flutter run`
-
-## Firebase Configuration
-
-You'll need to:
-1. Create a Firebase project
-2. Download `google-services.json` for Android and place it in `android/app/`
-3. Download `GoogleService-Info.plist` for iOS and add it to Xcode project
-4. Copy Firebase config values to `.env`
-
-**Note:** These files should NOT be committed to the repository.
+The `.env` file is excluded by `.gitignore`. The app can start without this file, but chatbot requests need a valid key. A key shipped in a mobile app can be extracted, so use a protected backend and API restrictions for production rather than treating a bundled key as a secret.
