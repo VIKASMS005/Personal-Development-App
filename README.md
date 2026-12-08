@@ -1,16 +1,14 @@
 # Personal Development App
 
-A Flutter mobile application for personal development and productivity, built with Firebase backend support.
+Grow is a Flutter personal development app with local data storage, device-scheduled notifications, and an optional Gemini-powered chatbot.
 
 ## 📱 Features
 
-- User authentication with Google Sign-In
-- Firebase Cloud Firestore integration for real-time data
-- Push notifications with Firebase Cloud Messaging
-- Image picking and storage
-- Offline support with local caching
-- Cross-platform support (Android, iOS, Web)
-- Responsive UI design
+- Habits, tasks, journaling, finance, calendar, and timetable tools
+- Local profile state and SQLite-backed app data
+- Device-local reminders, alarms, and timer notifications
+- Image selection
+- Optional Gemini-powered chatbot
 
 ## 🛠️ Prerequisites
 
@@ -27,25 +25,19 @@ Before you begin, ensure you have installed:
 1. **Clone the repository:**
    ```bash
    git clone https://github.com/VIKASMS005/Personal-Development-App.git
-   cd Personal-Development-App/flutter_application_1
+   cd Personal-Development-App
    ```
 
-2. **Set up environment variables:**
-   ```bash
-   cp .env.example .env
+2. **Optional: configure the chatbot.** Create a `.env` file in the project root and add your Gemini API key:
+   ```dotenv
+   GEMINI_API_KEY=your_gemini_api_key
    ```
-   Edit `.env` and add your Firebase credentials and API keys
-
-   See [SETUP.md](SETUP.md) for detailed environment setup instructions.
+   The app can run without this key; chatbot requests require it. See [SETUP.md](SETUP.md) for details.
 
 3. **Get Flutter dependencies:**
    ```bash
    flutter pub get
    ```
-
-4. **Configure Firebase:**
-   - Download `google-services.json` from Firebase Console and place in `android/app/`
-   - Download `GoogleService-Info.plist` and add to iOS Runner project in Xcode
 
 ## 🚀 Running the App
 
@@ -87,30 +79,26 @@ flutter_application_1/
 ├── ios/                       # iOS native code
 ├── web/                       # Web platform code
 ├── pubspec.yaml               # Flutter dependencies
-├── .env.example               # Environment variables template
 ├── SETUP.md                   # Environment setup guide
 └── README.md                  # This file
 ```
 
 ## 🔒 Security
 
-- **API Keys**: Never commit sensitive data. Use `.env` file for local configuration.
-- **Firebase Config**: `google-services.json` and `GoogleService-Info.plist` are in `.gitignore`
-- **Environment Variables**: Create `.env` from `.env.example` locally
+- **Gemini API Key**: Keep `.env` out of version control; it is ignored by `.gitignore`.
+- **Mobile app security**: A key bundled into a client app can be extracted. Use a protected backend for production secrets and apply suitable API restrictions.
 
-For detailed security setup, see [SETUP.md](SETUP.md).
+For setup details, see [SETUP.md](SETUP.md).
 
 ## 📚 Dependencies
 
 Main packages used:
-- **firebase_core** - Firebase initialization
-- **cloud_firestore** - Realtime database
-- **firebase_auth** - Authentication
-- **firebase_messaging** - Push notifications
-- **google_sign_in** - Google authentication
+- **sqflite** - Local SQLite database
+- **shared_preferences** - Local settings and profile state
 - **provider** - State management
+- **flutter_local_notifications** - Device-scheduled notifications
+- **google_generative_ai** - Optional Gemini chatbot
 - **image_picker** - Image selection
-- **flutter_local_notifications** - Local notifications
 - **connectivity_plus** - Network connectivity
 
 See `pubspec.yaml` for the complete list of dependencies.
@@ -140,13 +128,7 @@ flutter build ios --release
 
 ## 📝 Environment Variables
 
-The app uses `.env` file for configuration. See `.env.example` for all required variables:
-
-- Firebase credentials
-- Google Sign-In credentials
-- API keys
-- App environment settings
-- Debug mode configuration
+The only optional environment variable currently used is `GEMINI_API_KEY`, read from `.env` for chatbot requests. The app starts without it. There is no `.env.example` file in the repository; create `.env` locally if you want to enable the chatbot.
 
 ## 🤝 Contributing
 
@@ -180,9 +162,8 @@ For support, please open an issue on the GitHub repository.
 
 ## 🔄 Next Steps
 
-1. Configure Firebase in your project
-2. Set up your `.env` file with credentials
-3. Install dependencies with `flutter pub get`
-4. Run the app with `flutter run`
+1. Install dependencies with `flutter pub get`
+2. Optionally add `GEMINI_API_KEY` to a local `.env` file
+3. Run the app with `flutter run`
 
 Happy coding! 🎉
