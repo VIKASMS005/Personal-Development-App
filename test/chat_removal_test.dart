@@ -85,8 +85,9 @@ class _Alarms extends AlarmProvider {
 
 class _Reminders extends ReminderProvider {
   @override
-  Future<void> updateReminder(Reminder item) async {
+  Future<bool> updateReminder(Reminder item) async {
     reminders[reminders.indexWhere((r) => r.id == item.id)] = item;
+    return true;
   }
 
   @override

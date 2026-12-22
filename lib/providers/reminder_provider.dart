@@ -5,7 +5,13 @@ import '../services/database_service.dart';
 import '../services/notification_service.dart';
 
 class ReminderProvider extends ChangeNotifier {
-  final DatabaseService _db = DatabaseService.instance;
+  ReminderProvider({DatabaseService? database, Future<void> Function(Reminder)? syncAlert})
+      : _db = database ?? DatabaseService.instance,
+        _syncAlert = syncAlert ?? _updateAlert;
+
+  final Future<void> Function(Reminder) _syncAlert;
+
+  final DatabaseService _db;
   List<Reminder> _reminders = [];
   bool _isLoading = false;
 
@@ -128,72 +134,62 @@ class ReminderProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> rescheduleReminder(Reminder r, DateTime newTime) async {
-    final updated = r.copyWith(
-      dateTime: newTime,
-      isCompleted: false,
-      updatedAt: DateTime.now(),
-    );
-    await updateReminder(updated);
+  Future<bool> rescheduleReminder(Reminder r, DateTime newTime) async {
+    if (!newTime.isAfter(DateTime.now()) || !_reminders.contains(r)) return false;
+    return updateReminder(r.copyWith(dateTime: newTime, isCompleted: false));
+  }
+
+  static Future<void> _updateAlert(Reminder r) async {
+    final id = NotificationService.stableId(r.id);
+    if (r.isCompleted || !r.dateTime.isAfter(DateTime.now())) {
+      await NotificationService.cancel(id);
+      return;
+    }
     await NotificationService.scheduleReminder(
-      id: NotificationService.stableId(updated.id),
-      title: '🔔 Reminder: ${updated.title}',
-      dateTime: updated.dateTime,
-      body: updated.description.isNotEmpty
-          ? updated.description
-          : 'Rescheduled reminder notification',
-      reminderId: updated.id,
+      id: id,
+      title: r.id.startsWith('task_')
+          ? '🔔 Task Reminder: ${r.title}'
+          : '🔔 Reminder: ${r.title}',
+      dateTime: r.dateTime,
+      body: r.description.isNotEmpty
+          ? r.description
+          : 'Time for your scheduled reminder!',
+      reminderId: r.id,
     );
   }
 
-  Future<void> updateReminder(Reminder r) async {
-    final idx = _reminders.indexWhere((item) => item.id == r.id);
-    if (idx != -1) {
-      final savedReminder = r.copyWith(updatedAt: DateTime.now());
-      _reminders[idx] = savedReminder;
-      _reminders.sort((a, b) => a.dateTime.compareTo(b.dateTime));
-      notifyListeners();
-      await _db.updateReminder(savedReminder);
-
-      // Sync back to Todo if this was a task reminder
-      if (r.id.startsWith('task_')) {
-        final taskId = r.id.substring(5);
-        final taskList = await _db.getTodos(r.uid);
-        final matches = taskList.where((t) => t.id == taskId);
-        if (matches.isNotEmpty) {
-          final t = matches.first;
-          // Same rule as the task list: a missed task (past due + grace)
-          // cannot be completed from its reminder.
-          final completed = (r.isCompleted && !t.completed && !t.canComplete) ? false : r.isCompleted;
-          // Only the title, time and done state flow back. The reminder's
-          // description and category may be placeholders ('Task Reminder').
-          final saved = t.copyWith(
-            title: r.title,
-            reminderDateTime: r.dateTime,
-            completed: completed,
-            updatedAt: DateTime.now(),
-          );
-          await _db.upsertTodo(saved);
-          onTaskChanged?.call(saved);
-        }
+  Future<bool> updateReminder(Reminder r) async {
+    final current = _reminders.where((item) => item.id == r.id && item.uid == r.uid).firstOrNull;
+    if (current == null) return false;
+    Todo? linked;
+    if (r.id.startsWith('task_')) {
+      final tasks = await _db.getTodos(r.uid);
+      final task = tasks.where((t) => t.id == r.id.substring(5)).firstOrNull;
+      // Reject invalid completion before changing either record or its alert.
+      if (task == null || (r.isCompleted && !task.canComplete) ||
+          !_reminders.contains(current)) {
+        return false;
       }
-
-      if (!r.isCompleted) {
-        await NotificationService.scheduleReminder(
-          id: NotificationService.stableId(r.id),
-          title: r.id.startsWith('task_')
-              ? '🔔 Task Reminder: ${r.title}'
-              : '🔔 Reminder: ${r.title}',
-          dateTime: r.dateTime,
-          body: r.description.isNotEmpty
-              ? r.description
-              : 'Time for your scheduled reminder!',
-          reminderId: r.id,
-        );
-      } else {
-        await NotificationService.cancel(NotificationService.stableId(r.id));
-      }
+      linked = task.copyWith(
+        title: r.title,
+        reminderDateTime: r.dateTime,
+        completed: r.isCompleted,
+        updatedAt: DateTime.now(),
+      );
     }
+    final saved = r.copyWith(updatedAt: DateTime.now());
+    await _db.updateReminder(saved);
+    if (linked != null) {
+      await _db.upsertTodo(linked);
+      onTaskChanged?.call(linked);
+    }
+    final idx = _reminders.indexOf(current);
+    if (idx == -1) return false;
+    _reminders[idx] = saved;
+    _reminders.sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    notifyListeners();
+    await _syncAlert(saved);
+    return true;
   }
 
   Future<void> toggleCompleted(Reminder r) async {

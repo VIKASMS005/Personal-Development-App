@@ -34,11 +34,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       case FinancePeriod.weekly:
         // Weeks stay inside their month (1–7, 8–14, ...).
         final week = monthWeekOf(_selectedDate);
-        final start = week.start;
-        final end = week.end;
-        return all.where((t) =>
-            t.date.isAfter(start.subtract(const Duration(seconds: 1))) &&
-            t.date.isBefore(end)).toList();
+        return all.where((t) => week.contains(t.date)).toList();
 
       case FinancePeriod.monthly:
         return all.where((t) =>

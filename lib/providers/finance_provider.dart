@@ -3,7 +3,9 @@ import '../models/finance_transaction.dart';
 import '../services/database_service.dart';
 
 class FinanceProvider extends ChangeNotifier {
-  final DatabaseService _db = DatabaseService.instance;
+  FinanceProvider({DatabaseService? database}) : _db = database ?? DatabaseService.instance;
+
+  final DatabaseService _db;
   List<FinanceTransaction> _transactions = [];
 
   List<FinanceTransaction> get transactions => _transactions;
@@ -33,17 +35,23 @@ class FinanceProvider extends ChangeNotifier {
   }
 
   Future<void> addTransaction(FinanceTransaction tx) async {
-    _transactions.insert(0, tx);
-    notifyListeners();
+    final target = _transactions;
     await _db.upsertTransaction(tx);
+    if (!identical(target, _transactions)) return;
+    _transactions.add(tx);
+    _transactions.sort((a, b) => b.date.compareTo(a.date));
+    notifyListeners();
   }
 
   Future<void> updateTransaction(FinanceTransaction tx) async {
+    if (!_transactions.any((t) => t.id == tx.id)) return;
+    final saved = tx.copyWith(updatedAt: DateTime.now());
+    await _db.upsertTransaction(saved);
     final idx = _transactions.indexWhere((t) => t.id == tx.id);
     if (idx != -1) {
-      _transactions[idx] = tx.copyWith(updatedAt: DateTime.now());
+      _transactions[idx] = saved;
+      _transactions.sort((a, b) => b.date.compareTo(a.date));
       notifyListeners();
-      await _db.upsertTransaction(_transactions[idx]);
     }
   }
 

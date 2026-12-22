@@ -138,15 +138,17 @@ class ChatItems {
                 'Date': create ? '' : dateOf(r.dateTime),
                 'Time': create ? '' : clock(r.dateTime.hour, r.dateTime.minute),
                 'Description': r.description
-              }, (f) {
+              }, (f) async {
                 final updated = r.copyWith(
                     title: f['Title'],
                     description: f['Description'],
                     dateTime: deadline(f),
                     isCompleted: r.id.startsWith('task_') && r.isCompleted);
-                return create
-                    ? reminders.addReminder(updated)
-                    : reminders.updateReminder(updated);
+                if (create) {
+                  await reminders.addReminder(updated);
+                } else if (!await reminders.updateReminder(updated)) {
+                  throw StateError('Reminder could not be updated');
+                }
               }));
         }
         break;
