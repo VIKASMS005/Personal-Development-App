@@ -32,7 +32,7 @@ Before you begin, ensure you have installed:
    ```dotenv
    GEMINI_API_KEY=your_gemini_api_key
    ```
-   The app can run without this key; chatbot requests require it. See [SETUP.md](SETUP.md) for details.
+   Keep an empty `.env` file for builds without a bundled key. In GrowBot, tap the key icon and choose **Test connection** to send a short test prompt to Gemini. A replacement key is used only after a successful test and lasts until the app process exits. Never paste credentials into chat. A build-time `--dart-define=GEMINI_API_KEY=...` overrides the file. Keys bundled in mobile builds can be extracted. Use a server-side proxy for public distribution. See [SETUP.md](SETUP.md) for details.
 
 3. **Get Flutter dependencies:**
    ```bash
@@ -97,7 +97,7 @@ Main packages used:
 - **shared_preferences** - Local settings and profile state
 - **provider** - State management
 - **flutter_local_notifications** - Device-scheduled notifications
-- **google_generative_ai** - Optional Gemini chatbot
+- **http** - Optional Gemini chatbot
 - **image_picker** - Image selection
 - **connectivity_plus** - Network connectivity
 

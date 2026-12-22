@@ -69,7 +69,7 @@ class TaskTrackerProvider extends ChangeNotifier {
   final DatabaseService _db = DatabaseService.instance;
 
   static const _prefsKey = 'grow_active_task_timer_v1';
-  static const _channel = MethodChannel('com.grow.app/settings');
+  final MethodChannel? _channel;
 
   /// Set by the home screen once tasks are loaded; needed to save sessions
   /// for presses made on the timer notification.
@@ -77,7 +77,9 @@ class TaskTrackerProvider extends ChangeNotifier {
   Timer? _notificationPoll;
   bool _applyingNotification = false;
 
-  TaskTrackerProvider() {
+  TaskTrackerProvider({MethodChannel? timerChannel})
+      : _channel = timerChannel ??
+            (Platform.isAndroid ? const MethodChannel('com.grow.app/settings') : null) {
     _restore();
   }
 
@@ -230,6 +232,9 @@ class TaskTrackerProvider extends ChangeNotifier {
   // ── Persistence ─────────────────────────────────────────────────────────────
 
   Future<void> _persist() async {
+    // Dispatch in action order before storage can delay or replay a change.
+    // End and discard must reach Android even when the saved timer is removed.
+    unawaited(_syncNotification());
     try {
       final prefs = await SharedPreferences.getInstance();
       final todo = _activeTodo;
@@ -251,23 +256,23 @@ class TaskTrackerProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('[TaskTracker] could not save timer state: $e');
     }
-    await _syncNotification();
   }
 
   // ── Timer notification (Android) ────────────────────────────────────────────
 
   /// Mirrors the timer into the notification, or removes it when it ended.
   Future<void> _syncNotification() async {
-    if (!Platform.isAndroid) return;
+    final channel = _channel;
+    if (channel == null) return;
     try {
       final todo = _activeTodo;
       if (!_isTracking || todo == null) {
-        await _channel.invokeMethod('stopTaskTimer');
+        await channel.invokeMethod('stopTaskTimer');
         return;
       }
       final doneMs = _segments.fold<int>(
           0, (sum, s) => sum + s.end.difference(s.start).inMilliseconds);
-      await _channel.invokeMethod('syncTaskTimer', {
+      await channel.invokeMethod('syncTaskTimer', {
         'title': todo.title,
         'doneMs': doneMs,
         'runningSinceMs': _runningSince?.millisecondsSinceEpoch ?? 0,
@@ -294,10 +299,11 @@ class TaskTrackerProvider extends ChangeNotifier {
   /// state even when nothing was pressed, e.g. after an update.
   Future<void> syncFromNotification({bool resync = false}) async {
     final todoProvider = _todoProvider;
-    if (!Platform.isAndroid || todoProvider == null || _applyingNotification) return;
+    final channel = _channel;
+    if (channel == null || todoProvider == null || _applyingNotification) return;
     _applyingNotification = true;
     try {
-      final raw = await _channel.invokeMethod<List<dynamic>>('drainTaskTimerEvents') ?? const [];
+      final raw = await channel.invokeMethod<List<dynamic>>('drainTaskTimerEvents') ?? const [];
       final events = [
         for (final e in raw)
           if (e is Map)
@@ -311,8 +317,11 @@ class TaskTrackerProvider extends ChangeNotifier {
         if (e.action == 'end') await _finishAt(e.at, todoProvider);
       }
       if (events.isNotEmpty) {
-        await _persist();
-        notifyListeners();
+        // End already persisted the reset in _finishAt.
+        if (_isTracking && !events.any((e) => e.action == 'end')) {
+          await _persist();
+          notifyListeners();
+        }
       } else if (resync) {
         await _syncNotification();
       }

@@ -3,7 +3,9 @@ import '../models/calendar_event.dart';
 import '../services/database_service.dart';
 
 class CalendarProvider extends ChangeNotifier {
-  final DatabaseService _db = DatabaseService.instance;
+  CalendarProvider({DatabaseService? database}) : _db = database ?? DatabaseService.instance;
+
+  final DatabaseService _db;
   List<CalendarEvent> _events = [];
 
   List<CalendarEvent> get events => _events;
@@ -28,9 +30,12 @@ class CalendarProvider extends ChangeNotifier {
   }
 
   Future<void> addEvent(CalendarEvent event) async {
-    _events.add(event);
-    notifyListeners();
+    final target = _events;
     await _db.upsertCalendarEvent(event);
+    if (!identical(target, _events)) return;
+    _events.add(event);
+    _events.sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    notifyListeners();
   }
 
   Future<void> deleteEvent(String id) async {

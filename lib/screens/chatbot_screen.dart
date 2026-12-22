@@ -1,9 +1,12 @@
+import '../ai/ai_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../providers/app_providers.dart';
 import '../models/chat_message.dart';
+import '../services/chat_intent.dart';
+import '../services/chat_items.dart';
 import '../utils/app_colors.dart';
 
 class ChatbotScreen extends StatefulWidget {
@@ -56,6 +59,59 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
         );
       }
     });
+  }
+
+  Future<void> _checkGemini() async {
+    final ai = AiService.instance;
+    var key = '';
+    var busy = false;
+    String? status;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: const Text('Gemini connection'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(ai.isConfigured
+                  ? 'Leave blank to test the current key or enter a replacement.'
+                  : 'Enter a Gemini API key from Google AI Studio.'),
+              const Text('The test sends a short prompt to Google without your chat history. A working replacement stays in memory until the app restarts.'),
+              TextField(
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                enabled: !busy,
+                decoration: const InputDecoration(labelText: 'Gemini API key'),
+                onChanged: (value) => key = value,
+              ),
+              if (status != null) Text(status!),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Close')),
+            FilledButton(
+              onPressed: busy ? null : () async {
+                refresh(() {busy = true; status = null;});
+                try {
+                  status = await ai.testConnection(candidate: key);
+                } on AiUnavailableException catch (e) {
+                  status = e.reason;
+                } catch (_) {
+                  status = 'Connection test failed. Please try again.';
+                } finally {
+                  if (ctx.mounted) refresh(() => busy = false);
+                  if (mounted) setState(() {});
+                }
+              },
+              child: Text(busy ? 'Testing…' : 'Test connection'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _send(String text) {
@@ -160,7 +216,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      'Always active • Ready to assist',
+                      AiService.instance.isConfigured ? 'Gemini configured' : 'Local commands',
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 11,
                         color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
@@ -174,6 +230,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.key_rounded),
+            tooltip: 'Gemini connection',
+            onPressed: _checkGemini,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Clear Conversation',
@@ -522,6 +583,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     ),
                   ),
 
+                if (msg.actionType != null &&
+                    kinds.contains(msg.actionType!.split('_').last)) ...[
+                  const SizedBox(height: 10),
+                  _managementCard(context, msg, chatbot),
+                ],
+
                 // 1. Timetable action button
                 if (msg.actionType == 'timetable_generated' && !isStreaming) ...[
                   const SizedBox(height: 10),
@@ -535,7 +602,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Routine Applied to Timetable ✓',
                     actionButtonText: 'Apply to Timetable',
                     onAction: () async {
-                      await chatbot.applyTimetableAction(msg, timetable);
+                      final ok = await chatbot.applyTimetableAction(msg, timetable);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -564,7 +635,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Task Added to Matrix ✓',
                     actionButtonText: 'Add to Tasks',
                     onAction: () async {
-                      await chatbot.applyTaskAction(msg, todos);
+                      final ok = await chatbot.applyTaskAction(msg, todos);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -593,7 +668,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Habit Tracking Active ✓',
                     actionButtonText: 'Start Tracking Habit',
                     onAction: () async {
-                      await chatbot.applyHabitAction(msg, habits);
+                      final ok = await chatbot.applyHabitAction(msg, habits);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -622,7 +701,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Reminder Scheduled ✓',
                     actionButtonText: 'Set Reminder',
                     onAction: () async {
-                      await chatbot.applyReminderAction(msg, reminders);
+                      final ok = await chatbot.applyReminderAction(msg, reminders);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -649,6 +732,220 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  void _showFailure(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Could not finish the action. Check your saved items.'),
+    ));
+  }
+
+  Widget _managementCard(
+      BuildContext context, ChatMessage msg, ChatbotProvider chat) {
+    final parts = msg.actionType!.split('_');
+    final op = parts.first;
+    final kind = parts.last;
+    final title = '${op[0].toUpperCase()}${op.substring(1)} $kind';
+    return _buildActionCard(
+        context: context,
+        icon: op == 'remove' ? Icons.delete_outline : Icons.edit_note,
+        color: op == 'remove'
+            ? Theme.of(context).colorScheme.error
+            : Theme.of(context).colorScheme.primary,
+        title: title,
+        subtitle: op == 'remove'
+            ? 'Only selected items will be removed.'
+            : 'Review saved details in chat.',
+        isApplied: msg.isApplied,
+        appliedText: op == 'remove' ? 'Selection removed' : 'Saved',
+        actionButtonText: op == 'create' ? 'Review details' : 'Review items',
+        onAction: () async {
+          final auth = context.read<AuthProvider>();
+          if (auth.uid != msg.uid) return;
+          final store = ChatItems(
+              context.read<TodoProvider>(),
+              context.read<TimetableProvider>(),
+              context.read<HabitProvider>(),
+              context.read<ReminderProvider>(),
+              context.read<AlarmProvider>());
+          final items = store.entries(kind, msg.uid, create: op == 'create');
+          if (items.isEmpty) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text('No saved $kind items.')));
+            return;
+          }
+          final labels = items.map((id, item) => MapEntry(id, item.label));
+          Set<String>? ids;
+          Fields? fields;
+          if (op == 'remove') {
+            ids = await _reviewRemoval(context, labels, kind);
+          } else {
+            final id = op == 'create'
+                ? items.keys.single
+                : await showDialog<String>(
+                    context: context,
+                    builder: (ctx) =>
+                        SimpleDialog(title: Text(title), children: [
+                          for (final e in labels.entries)
+                            SimpleDialogOption(
+                                onPressed: op == 'list'
+                                    ? null
+                                    : () => Navigator.pop(ctx, e.key),
+                                child: Text(e.value)),
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Close')),
+                        ]));
+            if (id == null ||
+                op == 'list' ||
+                !context.mounted ||
+                auth.uid != msg.uid) {
+              return;
+            }
+            ids = {id};
+            fields = await _reviewFields(context, title, kind,
+                items[id]!.fields, msg.actionData ?? '', op == 'edit');
+            if (fields == null) return;
+          }
+          if (!context.mounted || ids == null || auth.uid != msg.uid) return;
+          final ok = await chat.applySelection(
+              msg, store, {for (final id in ids) id: items[id]!},
+              fields: fields);
+          if (context.mounted && !ok) _showFailure(context);
+        });
+  }
+
+  Future<Fields?> _reviewFields(BuildContext context, String title, String kind,
+      Fields original, String input, bool edit) {
+    final draft = {
+      ...original,
+      ...suggestions(input, kind, edit, DateTime.now())
+    };
+    String? error;
+    return showDialog<Fields>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, refresh) => AlertDialog(
+                    title: Text(title),
+                    content: SingleChildScrollView(
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                      if (edit) Text('Selected: ${original["Title"]}'),
+                      Text(input),
+                      if (kind == 'reminder' && edit)
+                        const Text(
+                            'Active reminders will be rescheduled. Linked task titles and reminder times will also update.'),
+                      for (final key in original.keys)
+                        if (choices.containsKey(key))
+                          DropdownButtonFormField<String>(
+                              initialValue: draft[key],
+                              isExpanded: true,
+                              decoration: InputDecoration(labelText: key),
+                              items: [
+                                for (final v in {...choices[key]!, draft[key]!})
+                                  DropdownMenuItem(value: v, child: Text(v))
+                              ],
+                              onChanged: (v) {
+                                if (v != null) draft[key] = v;
+                              })
+                        else
+                          TextFormField(
+                              initialValue: draft[key],
+                              onChanged: (v) => draft[key] = v.trim(),
+                              decoration: InputDecoration(
+                                  labelText: switch (key) {
+                                'Date' => 'Date (YYYY-MM-DD)',
+                                'Time' || 'Start' || 'End' => '$key (HH:mm)',
+                                _ => key,
+                              })),
+                      if (kind == 'goal' || kind == 'task')
+                        const Text(
+                            'Due date optional. A date alone uses 23:59.'),
+                      if (error != null)
+                        Text(error!,
+                            style: TextStyle(
+                                color: Theme.of(ctx).colorScheme.error)),
+                    ])),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Cancel')),
+                      TextButton(
+                          onPressed: () {
+                            final issue =
+                                validateFields(draft, kind, DateTime.now());
+                            if (issue != null) {
+                              refresh(() => error = issue);
+                              return;
+                            }
+                            Navigator.pop(ctx, draft);
+                          },
+                          child: const Text('Save')),
+                    ])));
+  }
+
+  Future<Set<String>?> _reviewRemoval(
+      BuildContext context, Map<String, String> items, String kind) {
+    final selected = <String>{};
+    final ids = items.keys.toList();
+    return showDialog<Set<String>>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(
+              'Remove selected ${kind == 'timetable' ? 'slots' : '${kind}s'}?'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: MediaQuery.sizeOf(context).height * 0.45,
+            child: ListView.builder(
+              itemCount: ids.length + 1,
+              itemBuilder: (_, index) {
+                if (index == 0) {
+                  return CheckboxListTile(
+                    title: Text(kind == 'timetable'
+                        ? 'Entire timetable'
+                        : 'All ${kind}s'),
+                    value: selected.length == ids.length,
+                    onChanged: (all) => refresh(() {
+                      if (all == true) {
+                        selected.addAll(ids);
+                      } else {
+                        selected.clear();
+                      }
+                    }),
+                  );
+                }
+                final id = ids[index - 1];
+                return CheckboxListTile(
+                  title: Text(items[id]!),
+                  value: selected.contains(id),
+                  onChanged: (checked) => refresh(() {
+                    if (checked == true) {
+                      selected.add(id);
+                    } else {
+                      selected.remove(id);
+                    }
+                  }),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: selected.isEmpty
+                  ? null
+                  : () => Navigator.pop(dialog, selected),
+              child: Text('Remove (${selected.length})',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -731,7 +1028,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                 elevation: 0,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              icon: Icon(isApplied ? Icons.check_circle_rounded : Icons.add_rounded, size: 18),
+              icon: Icon(isApplied ? Icons.check_circle_rounded : icon, size: 18),
               label: Text(
                 isApplied ? appliedText : actionButtonText,
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),

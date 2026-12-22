@@ -69,7 +69,7 @@ class AiChatbotService {
         clean,
         engine,
         onToken,
-        reason: e.toString(),
+        reason: 'Unable to prepare the AI request. Try a new chat.',
         isNetworkIssue: false,
       );
     }
@@ -86,12 +86,7 @@ class AiChatbotService {
   }) {
     String reply;
 
-    final headerLine = isNetworkIssue
-        ? "📴 *You're offline — here's what I know from your local data:*\n"
-        : "⚠️ *Grow AI hit an issue reaching the assistant (not a connectivity "
-            "problem) — here's what I know from your local data instead:*\n"
-            "_Details: ${reason}_\n";
-
+    final headerLine = '⚠️ $reason\n';
     if (engine != null && engine.messageNeedsPersonalContext(message)) {
       // Provide a real data-driven offline response
       final summary = engine.summaryLine;
@@ -107,17 +102,13 @@ class AiChatbotService {
           buffer.writeln('${insight.icon} ${insight.text}');
         }
       }
-      buffer.writeln(isNetworkIssue
-          ? '\n*Full AI responses are available when you have an internet connection.*'
-          : '\n*Full AI responses will resume once this is resolved — tap the retry '
-              'or check your API key/model configuration if this keeps happening.*');
       reply = buffer.toString();
     } else {
       // General question — can't answer via the AI right now.
       final summary =
           engine?.summaryLine ?? 'Your Grow data is available offline.';
       reply = isNetworkIssue
-          ? AiPrompts.offlineFallback(summary)
+          ? '$headerLine\n$summary'
           : '$headerLine\n$summary\n\n'
               'All your habits, tasks, journal, and timetable features '
               'continue to work fully offline.';

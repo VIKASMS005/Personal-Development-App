@@ -1267,7 +1267,13 @@ class _AlarmScreenState extends State<AlarmScreen>
                                           }
                                           return;
                                         }
-                                        await reminderProv.rescheduleReminder(r, newDateTime);
+                                        final ok = await reminderProv.rescheduleReminder(r, newDateTime);
+                                        if (!ok && context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Reminder changed. Review it and try again.')),
+                                          );
+                                          return;
+                                        }
                                         if (context.mounted) {
                                           ScaffoldMessenger.of(context).clearSnackBars();
                                           ScaffoldMessenger.of(context).showSnackBar(
@@ -1344,7 +1350,13 @@ class _AlarmScreenState extends State<AlarmScreen>
                                           }
                                           return;
                                         }
-                                        await reminderProv.rescheduleReminder(r, newDateTime);
+                                        final ok = await reminderProv.rescheduleReminder(r, newDateTime);
+                                        if (!ok && context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Reminder changed. Review it and try again.')),
+                                          );
+                                          return;
+                                        }
                                       }
                                     }
                                   } else if (val == 'edit') {
