@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../services/chat_intent.dart';
+import '../services/chat_items.dart';
 import 'package:flutter/foundation.dart';
 import '../models/chat_message.dart';
 import '../models/timetable_slot.dart';
@@ -91,21 +92,21 @@ class ChatbotProvider extends ChangeNotifier {
     _messages.add(userMsg);
     await _db.insertChatMessage(userMsg);
 
-    final intent = chatIntent(userText);
-    final task = intent == ChatIntent.removeTask;
-    if (task || intent == ChatIntent.removeTimetable ||
-        intent == ChatIntent.clarify) {
+    final intent = commandFor(userText);
+    if (intent != null && intent != 'read') {
+      final kind = intent.split('_').last;
       final reply = ChatMessage(
         uid: uid,
         sender: 'bot',
-        text: intent == ChatIntent.clarify
-            ? 'Please ask for one at a time, e.g. “remove a task” or “clear my timetable”.'
-            : task
-                ? 'Choose the saved tasks to remove, then confirm.'
-                : 'Choose individual slots or select the entire timetable, then confirm.',
-        actionType: intent == ChatIntent.clarify
-            ? null
-            : task ? 'remove_task' : 'remove_timetable',
+        text: switch (intent.split('_').first) {
+          'remove' => 'Select saved items and confirm removal.',
+          'create' => 'Review the new $kind details before saving.',
+          'edit' => 'Choose a saved $kind and review your changes.',
+          'list' => 'Open the list to see your current items.',
+          _ => 'Please request one item type at a time.',
+        },
+        actionType: intent == 'clarify' ? null : intent,
+        actionData: userText,
       );
       await _db.insertChatMessage(reply);
       _messages.add(reply);
@@ -150,7 +151,7 @@ class ChatbotProvider extends ChangeNotifier {
     }
 
     // Finalize bot message — parse for action JSON blocks
-    final parsedActionType = intent == ChatIntent.normal
+    final parsedActionType = intent == null
         ? _extractActionType(finalText) : null;
     final parsedActionData = parsedActionType != null
         ? _extractActionData(finalText, parsedActionType, uid)
@@ -287,25 +288,35 @@ class ChatbotProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> removeSelected(ChatMessage msg, Set<String> ids,
-      TodoProvider todos, TimetableProvider timetable) async {
-    final task = msg.actionType == 'remove_task';
-    if ((!task && msg.actionType != 'remove_timetable') || ids.isEmpty) {
+  Future<bool> applySelection(ChatMessage msg, ChatItems store,
+      Map<String, ChatItem> selection, {Fields? fields}) async {
+    final parts = msg.actionType?.split('_');
+    if (parts == null || parts.length != 2 || !kinds.contains(parts.last) ||
+        selection.isEmpty) {
       return false;
     }
-    final available = task
-        ? todos.tasks.where((t) => t.uid == msg.uid).map((t) => t.id)
-        : timetable.slots.where((s) => s.uid == msg.uid).map((s) => s.id);
-    if (!available.toSet().containsAll(ids)) return false;
-    return _apply(msg, () async {
-      for (final id in ids) {
-        if (task) {
-          await todos.deleteTodo(id);
-        } else {
-          await timetable.deleteSlot(id);
+    final op = parts.first;
+    final kind = parts.last;
+    final live = store.entries(kind, msg.uid);
+    if (op != 'create' && selection.entries.any((e) =>
+        !live.containsKey(e.key) || !identical(live[e.key]!.source, e.value.source))) {
+      return false;
+    }
+    if (op == 'remove') {
+      return _apply(msg, () async {
+        for (final id in selection.keys) {
+          await store.remove(kind, id);
         }
-      }
-    });
+      });
+    }
+    if ((op != 'create' && op != 'edit') || selection.length != 1 ||
+        fields == null || validateFields(fields, kind, DateTime.now()) != null) {
+      return false;
+    }
+    final item = op == 'create'
+        ? store.entries(kind, msg.uid, create: true).values.single
+        : live[selection.keys.single]!;
+    return _apply(msg, () => item.save(fields));
   }
 
   Future<bool> applyTimetableAction(

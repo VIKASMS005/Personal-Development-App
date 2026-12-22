@@ -149,10 +149,11 @@ class ReminderProvider extends ChangeNotifier {
   Future<void> updateReminder(Reminder r) async {
     final idx = _reminders.indexWhere((item) => item.id == r.id);
     if (idx != -1) {
-      _reminders[idx] = r.copyWith(updatedAt: DateTime.now());
+      final savedReminder = r.copyWith(updatedAt: DateTime.now());
+      _reminders[idx] = savedReminder;
       _reminders.sort((a, b) => a.dateTime.compareTo(b.dateTime));
       notifyListeners();
-      await _db.updateReminder(_reminders[idx]);
+      await _db.updateReminder(savedReminder);
 
       // Sync back to Todo if this was a task reminder
       if (r.id.startsWith('task_')) {
