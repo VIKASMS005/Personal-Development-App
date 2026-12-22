@@ -522,6 +522,46 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     ),
                   ),
 
+                if (msg.actionType == 'remove_task' ||
+                    msg.actionType == 'remove_timetable') ...[
+                  const SizedBox(height: 10),
+                  _buildActionCard(
+                    context: context,
+                    icon: Icons.delete_outline,
+                    color: theme.colorScheme.error,
+                    title: msg.actionType == 'remove_task'
+                        ? 'Remove tasks' : 'Remove timetable slots',
+                    subtitle: 'Only selected items will be removed.',
+                    isApplied: msg.isApplied,
+                    appliedText: 'Selection removed',
+                    actionButtonText: 'Review items',
+                    onAction: () async {
+                      final task = msg.actionType == 'remove_task';
+                      final items = <String, String>{
+                        if (task)
+                          for (final t in todos.tasks.where((t) => t.uid == msg.uid))
+                            t.id: '${t.title} · ${t.category} · ${t.dueDate ?? t.createdAt ?? ""}'
+                        else
+                          for (final s in timetable.slots.where((s) => s.uid == msg.uid))
+                            s.id: '${s.title} · ${s.dayOfWeek} · ${s.startTime}–${s.endTime}',
+                      };
+                      if (items.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(task ? 'No saved tasks.' : 'Your timetable is empty.'),
+                        ));
+                        return;
+                      }
+                      final ids = await _reviewRemoval(context, items, task);
+                      if (!context.mounted || ids == null ||
+                          context.read<AuthProvider>().uid != msg.uid) {
+                        return;
+                      }
+                      final ok = await chatbot.removeSelected(msg, ids, todos, timetable);
+                      if (context.mounted && !ok) _showFailure(context);
+                    },
+                  ),
+                ],
+
                 // 1. Timetable action button
                 if (msg.actionType == 'timetable_generated' && !isStreaming) ...[
                   const SizedBox(height: 10),
@@ -535,7 +575,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Routine Applied to Timetable ✓',
                     actionButtonText: 'Apply to Timetable',
                     onAction: () async {
-                      await chatbot.applyTimetableAction(msg, timetable);
+                      final ok = await chatbot.applyTimetableAction(msg, timetable);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -564,7 +608,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Task Added to Matrix ✓',
                     actionButtonText: 'Add to Tasks',
                     onAction: () async {
-                      await chatbot.applyTaskAction(msg, todos);
+                      final ok = await chatbot.applyTaskAction(msg, todos);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -593,7 +641,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Habit Tracking Active ✓',
                     actionButtonText: 'Start Tracking Habit',
                     onAction: () async {
-                      await chatbot.applyHabitAction(msg, habits);
+                      final ok = await chatbot.applyHabitAction(msg, habits);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -622,7 +674,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     appliedText: 'Reminder Scheduled ✓',
                     actionButtonText: 'Set Reminder',
                     onAction: () async {
-                      await chatbot.applyReminderAction(msg, reminders);
+                      final ok = await chatbot.applyReminderAction(msg, reminders);
+                      if (context.mounted && !ok) {
+                        _showFailure(context);
+                        return;
+                      }
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).clearSnackBars();
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -649,6 +705,71 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  void _showFailure(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Could not finish the action. Check your saved items.'),
+    ));
+  }
+
+  Future<Set<String>?> _reviewRemoval(
+      BuildContext context, Map<String, String> items, bool task) {
+    final selected = <String>{};
+    final ids = items.keys.toList();
+    return showDialog<Set<String>>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(task ? 'Remove tasks?' : 'Remove timetable slots?'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: MediaQuery.sizeOf(context).height * 0.45,
+            child: ListView.builder(
+              itemCount: ids.length + 1,
+              itemBuilder: (_, index) {
+                if (index == 0) {
+                  return CheckboxListTile(
+                    title: Text(task ? 'All tasks' : 'Entire timetable'),
+                    value: selected.length == ids.length,
+                    onChanged: (all) => refresh(() {
+                      if (all == true) {
+                        selected.addAll(ids);
+                      } else {
+                        selected.clear();
+                      }
+                    }),
+                  );
+                }
+                final id = ids[index - 1];
+                return CheckboxListTile(
+                  title: Text(items[id]!),
+                  value: selected.contains(id),
+                  onChanged: (checked) => refresh(() {
+                    if (checked == true) {
+                      selected.add(id);
+                    } else {
+                      selected.remove(id);
+                    }
+                  }),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: selected.isEmpty ? null : () => Navigator.pop(dialog, selected),
+              child: Text('Remove (${selected.length})',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+          ],
+        ),
       ),
     );
   }

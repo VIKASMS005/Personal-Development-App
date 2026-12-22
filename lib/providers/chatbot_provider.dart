@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import '../services/chat_intent.dart';
+import 'package:flutter/foundation.dart';
 import '../models/chat_message.dart';
 import '../models/timetable_slot.dart';
 import '../models/todo.dart';
@@ -26,7 +27,9 @@ import 'reminder_provider.dart';
 ///    ↓
 ///   GrowEngine (context — engine, NOT raw DB)
 class ChatbotProvider extends ChangeNotifier {
-  final DatabaseService _db = DatabaseService.instance;
+  ChatbotProvider({DatabaseService? database}) : _db = database ?? DatabaseService.instance;
+
+  final DatabaseService _db;
   final AiChatbotService _chatService = AiChatbotService.instance;
 
   List<ChatMessage> _messages = [];
@@ -88,6 +91,28 @@ class ChatbotProvider extends ChangeNotifier {
     _messages.add(userMsg);
     await _db.insertChatMessage(userMsg);
 
+    final intent = chatIntent(userText);
+    final task = intent == ChatIntent.removeTask;
+    if (task || intent == ChatIntent.removeTimetable ||
+        intent == ChatIntent.clarify) {
+      final reply = ChatMessage(
+        uid: uid,
+        sender: 'bot',
+        text: intent == ChatIntent.clarify
+            ? 'Please ask for one at a time, e.g. “remove a task” or “clear my timetable”.'
+            : task
+                ? 'Choose the saved tasks to remove, then confirm.'
+                : 'Choose individual slots or select the entire timetable, then confirm.',
+        actionType: intent == ChatIntent.clarify
+            ? null
+            : task ? 'remove_task' : 'remove_timetable',
+      );
+      await _db.insertChatMessage(reply);
+      _messages.add(reply);
+      notifyListeners();
+      return;
+    }
+
     // Add streaming placeholder for the bot reply
     final botPlaceholder = ChatMessage(
       uid: uid,
@@ -125,14 +150,15 @@ class ChatbotProvider extends ChangeNotifier {
     }
 
     // Finalize bot message — parse for action JSON blocks
-    final parsedActionType = _extractActionType(finalText);
+    final parsedActionType = intent == ChatIntent.normal
+        ? _extractActionType(finalText) : null;
     final parsedActionData = parsedActionType != null
         ? _extractActionData(finalText, parsedActionType, uid)
         : null;
 
     final finalMsg = botPlaceholder.copyWith(
       text: finalText,
-      actionType: parsedActionType,
+      actionType: parsedActionData == null ? null : parsedActionType,
       actionData: parsedActionData,
     );
 
@@ -171,7 +197,8 @@ class ChatbotProvider extends ChangeNotifier {
       if (jsonStr == null) return null;
       final data = jsonDecode(jsonStr) as Map<String, dynamic>;
 
-      if (actionType == 'timetable_generated' && data['slots'] != null) {
+      if (actionType == 'timetable_generated') {
+        if (data['slots'] is! List || (data['slots'] as List).isEmpty) return null;
         // Convert to timetable slot maps
         final slots = (data['slots'] as List).map((s) {
           return {
@@ -187,6 +214,9 @@ class ChatbotProvider extends ChangeNotifier {
         return jsonEncode(slots);
       }
 
+      if (data['title'] is! String || (data['title'] as String).trim().isEmpty) {
+        return null;
+      }
       return jsonEncode(data);
     } catch (_) {
       return null;
@@ -236,26 +266,64 @@ class ChatbotProvider extends ChangeNotifier {
     return m;
   }
 
-  Future<void> applyTimetableAction(
-      ChatMessage msg, TimetableProvider timetableProvider) async {
-    if (msg.actionData == null || msg.isApplied) return;
+  final _applying = <String>{};
+
+  Future<bool> _apply(ChatMessage msg, Future<void> Function() save) async {
+    if (msg.isApplied ||
+        !_messages.any((m) => m.id == msg.id && !m.isApplied) ||
+        !_applying.add(msg.id)) {
+      return false;
+    }
     try {
+      await save();
+      _updateMessageApplied(msg.id);
+      await _db.markChatActionApplied(msg.id);
+      return true;
+    } catch (e) {
+      debugPrint('Chat action failed: $e');
+      return false;
+    } finally {
+      _applying.remove(msg.id);
+    }
+  }
+
+  Future<bool> removeSelected(ChatMessage msg, Set<String> ids,
+      TodoProvider todos, TimetableProvider timetable) async {
+    final task = msg.actionType == 'remove_task';
+    if ((!task && msg.actionType != 'remove_timetable') || ids.isEmpty) {
+      return false;
+    }
+    final available = task
+        ? todos.tasks.where((t) => t.uid == msg.uid).map((t) => t.id)
+        : timetable.slots.where((s) => s.uid == msg.uid).map((s) => s.id);
+    if (!available.toSet().containsAll(ids)) return false;
+    return _apply(msg, () async {
+      for (final id in ids) {
+        if (task) {
+          await todos.deleteTodo(id);
+        } else {
+          await timetable.deleteSlot(id);
+        }
+      }
+    });
+  }
+
+  Future<bool> applyTimetableAction(
+      ChatMessage msg, TimetableProvider timetableProvider) async {
+    if (msg.actionData == null) return false;
+    return _apply(msg, () async {
       final List<dynamic> raw = jsonDecode(msg.actionData!);
       final slots = raw
           .map((m) => TimetableSlot.fromMap(_camelSlotKeys(Map<String, dynamic>.from(m))))
           .toList();
       await timetableProvider.addMultipleSlots(slots);
-      await _db.markChatActionApplied(msg.id);
-      _updateMessageApplied(msg.id);
-    } catch (e) {
-      debugPrint('ChatbotProvider: Error applying timetable: $e');
-    }
+    });
   }
 
-  Future<void> applyTaskAction(
+  Future<bool> applyTaskAction(
       ChatMessage msg, TodoProvider todoProvider) async {
-    if (msg.actionData == null || msg.isApplied) return;
-    try {
+    if (msg.actionData == null) return false;
+    return _apply(msg, () async {
       final Map<String, dynamic> data = jsonDecode(msg.actionData!);
       final todo = Todo(
         uid: msg.uid,
@@ -268,17 +336,13 @@ class ChatbotProvider extends ChangeNotifier {
             : int.tryParse('${data['priority']}') ?? 2,
       );
       await todoProvider.addTodo(todo);
-      await _db.markChatActionApplied(msg.id);
-      _updateMessageApplied(msg.id);
-    } catch (e) {
-      debugPrint('ChatbotProvider: Error applying task: $e');
-    }
+    });
   }
 
-  Future<void> applyHabitAction(
+  Future<bool> applyHabitAction(
       ChatMessage msg, HabitProvider habitProvider) async {
-    if (msg.actionData == null || msg.isApplied) return;
-    try {
+    if (msg.actionData == null) return false;
+    return _apply(msg, () async {
       final Map<String, dynamic> data = jsonDecode(msg.actionData!);
       final freqStr = (data['frequency'] ?? 'daily').toString().toLowerCase();
       final habit = Habit(
@@ -289,17 +353,13 @@ class ChatbotProvider extends ChangeNotifier {
             : HabitFrequency.daily,
       );
       await habitProvider.addHabit(habit);
-      await _db.markChatActionApplied(msg.id);
-      _updateMessageApplied(msg.id);
-    } catch (e) {
-      debugPrint('ChatbotProvider: Error applying habit: $e');
-    }
+    });
   }
 
-  Future<void> applyReminderAction(
+  Future<bool> applyReminderAction(
       ChatMessage msg, ReminderProvider reminderProvider) async {
-    if (msg.actionData == null || msg.isApplied) return;
-    try {
+    if (msg.actionData == null) return false;
+    return _apply(msg, () async {
       final Map<String, dynamic> data = jsonDecode(msg.actionData!);
       DateTime reminderTime = DateTime.now().add(const Duration(hours: 2));
       if (data['time'] != null) {
@@ -327,11 +387,7 @@ class ChatbotProvider extends ChangeNotifier {
         dateTime: reminderTime,
       );
       await reminderProvider.addReminder(reminder);
-      await _db.markChatActionApplied(msg.id);
-      _updateMessageApplied(msg.id);
-    } catch (e) {
-      debugPrint('ChatbotProvider: Error applying reminder: $e');
-    }
+    });
   }
 
   void _updateMessageApplied(String id) {
