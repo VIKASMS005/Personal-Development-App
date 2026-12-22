@@ -1,3 +1,4 @@
+import '../ai/ai_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -58,6 +59,59 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
         );
       }
     });
+  }
+
+  Future<void> _checkGemini() async {
+    final ai = AiService.instance;
+    var key = '';
+    var busy = false;
+    String? status;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: const Text('Gemini connection'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(ai.isConfigured
+                  ? 'Leave blank to test the current key or enter a replacement.'
+                  : 'Enter a Gemini API key from Google AI Studio.'),
+              const Text('The test sends a short prompt to Google without your chat history. A working replacement stays in memory until the app restarts.'),
+              TextField(
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                enabled: !busy,
+                decoration: const InputDecoration(labelText: 'Gemini API key'),
+                onChanged: (value) => key = value,
+              ),
+              if (status != null) Text(status!),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Close')),
+            FilledButton(
+              onPressed: busy ? null : () async {
+                refresh(() {busy = true; status = null;});
+                try {
+                  status = await ai.testConnection(candidate: key);
+                } on AiUnavailableException catch (e) {
+                  status = e.reason;
+                } catch (_) {
+                  status = 'Connection test failed. Please try again.';
+                } finally {
+                  if (ctx.mounted) refresh(() => busy = false);
+                  if (mounted) setState(() {});
+                }
+              },
+              child: Text(busy ? 'Testing…' : 'Test connection'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _send(String text) {
@@ -162,7 +216,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      'Always active • Ready to assist',
+                      AiService.instance.isConfigured ? 'Gemini configured' : 'Local commands',
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 11,
                         color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
@@ -176,6 +230,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with TickerProviderStateM
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.key_rounded),
+            tooltip: 'Gemini connection',
+            onPressed: _checkGemini,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Clear Conversation',

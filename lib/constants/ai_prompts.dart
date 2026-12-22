@@ -4,7 +4,7 @@ class AiPrompts {
   AiPrompts._();
 
   /// The primary System Instruction sent to Gemini as the system role.
-  /// This is passed once via GenerativeModel(systemInstruction:) —
+  /// This is sent in systemInstruction and
   /// NOT injected into every user message.
   static const String baseSystemPrompt =
       'You are Grow AI, the intelligent conversational assistant inside the '
@@ -115,9 +115,6 @@ class AiPrompts {
 
   /// Short message shown when API key is not configured.
   static const String apiKeyMissingMessage =
-      '⚙️ Grow AI is not yet configured.\n\n'
-      'To enable AI chat, run the app with:\n'
-      '`flutter run --dart-define=GEMINI_API_KEY=YOUR_KEY`\n\n'
-      'You can get a free API key at aistudio.google.com\n\n'
-      'All other Grow features work normally without the AI.';
+      'Gemini is not configured. Tap the key icon in GrowBot to test a '
+      'Gemini API key from Google AI Studio. Local commands still work.';
 }
