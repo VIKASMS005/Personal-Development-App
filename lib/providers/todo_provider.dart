@@ -227,6 +227,6 @@ class TodoProvider extends ChangeNotifier {
       TaskAnalytics(todos: _todos, sessions: _sessions, now: now);
 
   /// Timer sessions that actually happened on [day] (none for future days),
-  /// for tasks that still exist.
+  /// including saved sessions from deleted tasks.
   List<TaskSession> sessionsOn(DateTime day) => analytics().sessionsOnDay(day);
 }

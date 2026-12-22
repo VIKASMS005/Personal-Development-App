@@ -183,11 +183,11 @@ class TaskAnalytics {
         now = now ?? DateTime.now(),
         sessions = _taskSessions(todos, sessions);
 
-  /// Sessions of tasks that still exist. Time from goals, and from tasks the
-  /// user deleted, is left out.
+  /// Sessions are already scoped to the user and store their own task title.
+  /// A deleted task disappears from the task list, but its time remains earned.
   static List<TaskSession> _taskSessions(List<Todo> todos, List<TaskSession> sessions) {
-    final liveTaskIds = todos.where((t) => t.isTask && !t.isDeleted).map((t) => t.id).toSet();
-    return sessions.where((s) => liveTaskIds.contains(s.taskId)).toList();
+    final goalIds = todos.where((t) => t.isGoal).map((t) => t.id).toSet();
+    return sessions.where((s) => !goalIds.contains(s.taskId)).toList();
   }
 
   /// When a completed task was completed. Older records without a completion

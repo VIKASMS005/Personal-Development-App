@@ -45,7 +45,7 @@ void main() {
     });
   });
 
-  group('Task analytics leave out deleted tasks', () {
+  group('Deleted tasks keep their recorded focus history', () {
     final now = DateTime(2026, 10, 7, 12);
     final kept = Todo(id: 'kept', title: 'kept', createdAt: DateTime(2026, 10, 1));
     final deleted = Todo(id: 'gone', title: 'gone', createdAt: DateTime(2026, 10, 1), isDeleted: true);
@@ -56,14 +56,16 @@ void main() {
     ];
     final analytics = TaskAnalytics(todos: [kept, deleted], sessions: sessions, now: now);
 
-    test('focus time and top tasks only count tasks that still exist', () {
-      expect(analytics.report(AnalyticsPeriod.daily, now).current.focusSeconds, 600);
+    test('saved time survives deletion without adding tasks to counts', () {
+      final counts = analytics.report(AnalyticsPeriod.daily, now).current;
+      expect(counts.focusSeconds, 1800);
+      expect(counts.total, 1);
       final top = analytics.topTasksByTime(rangeFor(AnalyticsPeriod.yearly, now));
-      expect(top.map((t) => t.title), ['kept']);
+      expect(top.map((t) => t.title), ['gone', 'kept', 'x']);
     });
 
-    test('the day timeline does too', () {
-      expect(analytics.sessionsOnDay(now).map((s) => s.taskId), ['kept']);
+    test('the day timeline includes removed tasks', () {
+      expect(analytics.sessionsOnDay(now).map((s) => s.taskId), unorderedEquals(['kept', 'gone', 'removed-from-list']));
     });
   });
 }

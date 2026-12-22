@@ -404,7 +404,9 @@ class _TodosScreenState extends State<TodosScreen>
                                       context: context,
                                       builder: (ctx) => AlertDialog(
                                         title: Text(t.isGoal ? 'Delete Goal?' : 'Delete Task?'),
-                                        content: Text('Are you sure you want to delete "${t.title}"?'),
+                                        content: Text(t.isGoal
+                                            ? 'Are you sure you want to delete "${t.title}"?'
+                                            : 'Delete "${t.title}"? Saved focus time stays in reports. Any running timer for this task will be discarded.'),
                                         actions: [
                                           TextButton(
                                             onPressed: () => Navigator.pop(ctx, false),
